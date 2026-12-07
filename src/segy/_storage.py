@@ -6,6 +6,7 @@ import logging
 from abc import ABC
 from abc import abstractmethod
 from collections.abc import Mapping
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -27,6 +28,8 @@ except ImportError:  # pragma: no cover
     HAS_OBSTORE = False
 
 if TYPE_CHECKING:
+    from collections.abc import Buffer
+
     from fsspec import AbstractFileSystem
     from obstore.store import ObjectStore
 
@@ -43,6 +46,10 @@ _SUPPORTED_REMOTE_SCHEMES = _S3_SCHEMES | _GCS_SCHEMES | _AZURE_SCHEMES | _HTTP_
 
 _ALLOWED_S3_CLIENT_KWARGS = frozenset({"endpoint_url", "region_name", "verify"})
 _ALLOWED_HTTP_OPTIONS = frozenset({"client_options", "retry_config"})
+# fsspec / s3fs-specific options that have no effect on obstore and should not force fallback.
+_IGNORED_FSSPEC_OPTIONS = frozenset(
+    {"loop", "default_cache_type", "default_block_size", "config_kwargs"}
+)
 
 
 def _merge_ranges(
@@ -86,6 +93,14 @@ class StorageBackend(ABC):
         block_size: int = DEFAULT_BLOCK_SIZE,
     ) -> bytearray:
         """Read and concatenate multiple byte ranges."""
+
+    @abstractmethod
+    def read_range_buffers(
+        self,
+        starts: list[int],
+        ends: list[int],
+    ) -> Sequence[Buffer]:
+        """Read multiple byte ranges and return one buffer-protocol object per range."""
 
     @abstractmethod
     def to_fsspec(self) -> AbstractFileSystem:
@@ -146,6 +161,22 @@ class FsspecStorage(StorageBackend):
         )
         return bytearray(b"".join(buffer_bytes))
 
+    def read_range_buffers(
+        self,
+        starts: list[int],
+        ends: list[int],
+    ) -> Sequence[Buffer]:
+        """Fetch multiple exact byte ranges via fsspec cat_ranges."""
+        if not starts:
+            return []
+        result: list[bytes] = self.fs.cat_ranges(
+            paths=[self.url] * len(starts),
+            starts=starts,
+            ends=ends,
+            on_error="raise",
+        )
+        return result
+
     def to_fsspec(self) -> AbstractFileSystem:
         """Return the underlying fsspec filesystem."""
         return self.fs
@@ -168,6 +199,7 @@ class ObstoreStorage(StorageBackend):
         self.url = url
         self._protocol = protocol
         self._fsspec_kwargs = dict(fsspec_kwargs) if fsspec_kwargs else {}
+        self._executor: ThreadPoolExecutor | None = None
 
         meta = obstore.head(store, key)
         self._size = int(meta["size"])
@@ -189,12 +221,56 @@ class ObstoreStorage(StorageBackend):
         ).to_bytes()
 
     def _fetch_single_range(self, bounds: tuple[int, int]) -> obstore.Bytes:
-        """Fetch one [start, end) range; used by thread-pool fanout."""
+        """Fetch one [start, end) range; used by reused thread-pool fanout."""
         return obstore.get_range(
             self._store,
             self._key,
             start=bounds[0],
             end=bounds[1],
+        )
+
+    def read_range_buffers(
+        self,
+        starts: list[int],
+        ends: list[int],
+    ) -> Sequence[Buffer]:
+        """Fetch multiple exact byte ranges as zero-copy obstore.Bytes buffers."""
+        if not starts:
+            return []
+
+        if len(starts) == 1:
+            return [
+                obstore.get_range(
+                    self._store,
+                    self._key,
+                    start=starts[0],
+                    end=ends[0],
+                )
+            ]
+
+        has_adjacent = any(
+            next_start == prev_end
+            for prev_end, next_start in zip(ends, starts[1:], strict=False)
+        )
+
+        if has_adjacent:
+            if self._executor is None:
+                self._executor = ThreadPoolExecutor(
+                    max_workers=_MAX_CONCURRENT_RANGE_REQUESTS
+                )
+            return list(
+                self._executor.map(
+                    self._fetch_single_range,
+                    zip(starts, ends, strict=True),
+                )
+            )
+
+        return obstore.get_ranges(
+            self._store,
+            self._key,
+            starts=starts,
+            ends=ends,
+            coalesce=0,
         )
 
     def read_ranges(
@@ -208,40 +284,10 @@ class ObstoreStorage(StorageBackend):
             return bytearray()
 
         merged_starts, merged_ends = _merge_ranges(starts, ends, block_size=block_size)
+        chunks = self.read_range_buffers(merged_starts, merged_ends)
 
-        if len(merged_starts) == 1:
-            raw = obstore.get_range(
-                self._store,
-                self._key,
-                start=merged_starts[0],
-                end=merged_ends[0],
-            )
-            return bytearray(raw)
-
-        has_adjacent = any(
-            next_start == prev_end
-            for prev_end, next_start in zip(
-                merged_ends, merged_starts[1:], strict=False
-            )
-        )
-
-        if has_adjacent:
-            max_workers = min(len(merged_starts), _MAX_CONCURRENT_RANGE_REQUESTS)
-            with ThreadPoolExecutor(max_workers=max_workers) as pool:
-                chunks = list(
-                    pool.map(
-                        self._fetch_single_range,
-                        zip(merged_starts, merged_ends, strict=True),
-                    )
-                )
-        else:
-            chunks = obstore.get_ranges(
-                self._store,
-                self._key,
-                starts=merged_starts,
-                ends=merged_ends,
-                coalesce=0,
-            )
+        if len(chunks) == 1:
+            return bytearray(chunks[0])
 
         total = sum(len(chunk) for chunk in chunks)
         result = bytearray(total)
@@ -302,9 +348,16 @@ def _apply_s3_client_kwargs(
             raise ValueError(msg)
 
 
+def _strip_ignored_fsspec_options(storage_options: dict[str, Any]) -> dict[str, Any]:
+    """Drop fsspec-only options that have no equivalent in obstore."""
+    return {
+        k: v for k, v in storage_options.items() if k not in _IGNORED_FSSPEC_OPTIONS
+    }
+
+
 def _translate_s3_options(storage_options: dict[str, Any]) -> dict[str, Any]:
     """Translate common s3fs storage_options into obstore S3Store kwargs."""
-    opts = dict(storage_options)
+    opts = _strip_ignored_fsspec_options(storage_options)
     translated: dict[str, Any] = {}
 
     if "anon" in opts:
@@ -339,7 +392,7 @@ def _translate_s3_options(storage_options: dict[str, Any]) -> dict[str, Any]:
 
 def _translate_gcs_options(storage_options: dict[str, Any]) -> dict[str, Any]:
     """Translate common gcsfs storage_options into obstore GCSStore kwargs."""
-    opts = dict(storage_options)
+    opts = _strip_ignored_fsspec_options(storage_options)
     if opts.get("token") == "anon":
         opts.pop("token")
         opts["skip_signature"] = True
@@ -348,7 +401,7 @@ def _translate_gcs_options(storage_options: dict[str, Any]) -> dict[str, Any]:
 
 def _translate_azure_options(storage_options: dict[str, Any]) -> dict[str, Any]:
     """Translate common adlfs storage_options into obstore AzureStore kwargs."""
-    opts = dict(storage_options)
+    opts = _strip_ignored_fsspec_options(storage_options)
     if "anon" in opts:
         anon = opts.pop("anon")
         if not isinstance(anon, bool):

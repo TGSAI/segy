@@ -157,6 +157,19 @@ class TestObstoreStorage:
             block_size=16,
         ) == bytearray(data[0:64])
 
+        # Direct zero-copy multi-range buffers (empty, single, non-adjacent, adjacent)
+        assert backend.read_range_buffers([], []) == []
+        assert [bytes(b) for b in backend.read_range_buffers([10], [20])] == [
+            data[10:20]
+        ]
+        assert [
+            bytes(b) for b in backend.read_range_buffers([0, 50, 200], [10, 65, 220])
+        ] == [data[0:10], data[50:65], data[200:220]]
+        assert [
+            bytes(b)
+            for b in backend.read_range_buffers([0, 16, 32, 48], [16, 32, 48, 64])
+        ] == [data[0:16], data[16:32], data[32:48], data[48:64]]
+
     def test_local_store_to_fsspec(self, local_segy_path: Path) -> None:
         """Test lazy fsspec adapter returned by ObstoreStorage.to_fsspec."""
         backend = open_storage(str(local_segy_path))
@@ -423,3 +436,17 @@ class TestOptionTranslation:
         assert _translate_storage_options("https", {}) == {}
         with pytest.raises(ValueError, match="Unsupported HTTP"):
             _translate_storage_options("https", {"headers": {"X-Test": "1"}})
+
+    def test_fsspec_only_options_stripped_for_cloud_stores(self) -> None:
+        """Test fsspec/s3fs-only options do not leak into obstore kwargs."""
+        fsspec_only = {
+            "loop": object(),
+            "default_cache_type": "none",
+            "default_block_size": 8_388_608,
+            "config_kwargs": {"max_pool_connections": 64},
+        }
+        assert _translate_storage_options("s3", {"anon": True, **fsspec_only}) == {
+            "skip_signature": True
+        }
+        assert _translate_storage_options("gs", fsspec_only) == {}
+        assert _translate_storage_options("abfs", fsspec_only) == {}
