@@ -99,12 +99,20 @@ class SegyFile:
         self,
         starts: Sequence[int],
         ends: Sequence[int],
+        *,
+        coalesce_adjacent: bool = True,
     ) -> Sequence[Buffer]:
         """Read exact byte ranges and return one buffer-protocol object per range.
 
         Args:
             starts: Inclusive start byte offsets.
             ends: Exclusive end byte offsets.
+            coalesce_adjacent: If True (default), allow the backend to coalesce
+                touching or overlapping ranges into fewer requests, which helps
+                small adjacent reads. Set to False to prevent obstore from
+                merging distinct touching or overlapping ranges so explicit
+                splits run concurrently; fsspec delegates to ``cat_ranges``
+                unchanged.
 
         Returns:
             Sequence of buffer-protocol objects (e.g. ``obstore.Bytes`` or ``bytes``),
@@ -115,7 +123,11 @@ class SegyFile:
             ValueError: If bounds are mismatched, negative or reversed.
             OSError: If the backend returns the wrong number or size of buffers.
         """
-        return self._storage.read_range_buffers(list(starts), list(ends))
+        return self._storage.read_range_buffers(
+            list(starts),
+            list(ends),
+            coalesce_adjacent=coalesce_adjacent,
+        )
 
     @property
     def fs(self) -> AbstractFileSystem:

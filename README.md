@@ -104,6 +104,9 @@ text, binary = file.read_range_buffers([0, 3200], [3200, 3600])
 
 Both backends return one buffer per `[start, end)` range in request order.
 Obstore returns native buffers without copying them to Python `bytes`.
+Pass `coalesce_adjacent=False` to `read_range_buffers` when reading large
+touching ranges on obstore to keep them in separate concurrent requests rather
+than coalescing them.
 `storage_options` goes directly to the selected backend: use fsspec options
 with fsspec and native obstore options with obstore. SEG-Y never switches
 backends on failure. For multiprocessing with obstore, use `spawn`.

@@ -150,17 +150,31 @@ class StorageBackend(ABC):
             _validate_buffer(self.url, buffer, end - start)
         return buffers
 
+    def _read_disjoint_buffers(
+        self, starts: list[int], ends: list[int]
+    ) -> Sequence[Buffer]:
+        """Fetch ranges without letting the backend coalesce touching neighbors."""
+        return self._read_buffers(starts, ends)
+
     def read_range_buffers(
         self,
         starts: list[int],
         ends: list[int],
+        *,
+        coalesce_adjacent: bool = True,
     ) -> Sequence[Buffer]:
         """Return exact buffers in request order, preserving overlaps and duplicates.
 
-        Empty ranges return ``b""`` without I/O.
+        Empty ranges return ``b""`` without I/O. Set ``coalesce_adjacent=False``
+        to prevent obstore from merging distinct touching or overlapping ranges
+        so explicit splits run concurrently; fsspec delegates to ``cat_ranges``
+        unchanged.
         """
         nonempty_starts, nonempty_ends = _nonempty_ranges(starts, ends)
-        buffers = self._read_buffers(nonempty_starts, nonempty_ends)
+        if coalesce_adjacent:
+            buffers = self._read_buffers(nonempty_starts, nonempty_ends)
+        else:
+            buffers = self._read_disjoint_buffers(nonempty_starts, nonempty_ends)
         if len(buffers) == len(starts):
             return buffers
         pending = iter(buffers)
@@ -168,12 +182,6 @@ class StorageBackend(ABC):
             b"" if start == end else next(pending)
             for start, end in zip(starts, ends, strict=True)
         ]
-
-    def _read_merged_buffers(
-        self, starts: list[int], ends: list[int]
-    ) -> Sequence[Buffer]:
-        """Read sorted blocks while respecting the planner's block boundaries."""
-        return self._read_buffers(starts, ends)
 
     def read_ranges(
         self,
@@ -202,4 +210,4 @@ class StorageBackend(ABC):
         _, merged_starts, merged_ends = merge_offset_ranges(
             [""] * len(starts), starts, ends, max_block=block_size, sort=True
         )
-        return bytearray().join(self._read_merged_buffers(merged_starts, merged_ends))
+        return bytearray().join(self._read_disjoint_buffers(merged_starts, merged_ends))
