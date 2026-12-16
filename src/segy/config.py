@@ -9,6 +9,7 @@ from pydantic import Field
 from pydantic_settings import BaseSettings
 from pydantic_settings import SettingsConfigDict
 
+from segy._storage import StorageBackendName  # noqa: TCH001
 from segy.schema import Endianness  # noqa: TCH001
 
 
@@ -47,6 +48,10 @@ class SegyFileSettings(SegyBaseSettings):
     )
     storage_options: dict[str, Any] = Field(
         default_factory=dict,
-        description="Storage options to pass to the storage backend.",
+        description="Options passed directly to the selected backend, without translation.",
+    )
+    storage_backend: StorageBackendName = Field(
+        default="fsspec",
+        description="Use fsspec (default) or explicitly opt into native obstore reads.",
     )
     model_config = SettingsConfigDict(env_prefix="SEGY_")

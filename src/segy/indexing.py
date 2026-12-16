@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 from typing import Any
 
 import numpy as np
-from fsspec.utils import merge_offset_ranges
 
+from segy._storage import DEFAULT_BLOCK_SIZE
+from segy._storage import FsspecStorage
 from segy._storage import StorageBackend
 from segy.arrays import HeaderArray
 from segy.arrays import TraceArray
@@ -36,7 +37,7 @@ def merge_cat_file(
     url: str | Path,
     starts: list[int],
     ends: list[int],
-    block_size: int = 8_388_608,
+    block_size: int = DEFAULT_BLOCK_SIZE,
 ) -> bytearray:
     """Merge sequential byte start/ends and fetch from store.
 
@@ -51,23 +52,11 @@ def merge_cat_file(
     Returns:
         Bytearray containing all the requested data.
     """
-    paths = [url] * len(starts)
-
-    paths, starts, ends = merge_offset_ranges(
-        paths,
+    return FsspecStorage(fs, str(url)).read_ranges(
         starts,
         ends,
-        max_block=block_size,
-        sort=True,
+        block_size=block_size,
     )
-
-    buffer_bytes = fs.cat_ranges(
-        paths=paths,
-        starts=starts,
-        ends=ends,
-    )
-
-    return bytearray(b"".join(buffer_bytes))
 
 
 def bounds_check(indices: NDArray[IntDType], max_: int, type_: str) -> None:
@@ -109,6 +98,31 @@ def _handle_raw_dtype(dtype: np.dtype[Any], raw: bool) -> np.dtype[Any]:
     return np.dtype((np.void, dtype.itemsize)) if raw else dtype
 
 
+def _dedupe_indices(
+    indices: NDArray[IntDType],
+) -> tuple[NDArray[IntDType], NDArray[np.intp] | None]:
+    """Deduplicate and sort indices, skipping work when already strictly ascending."""
+    if indices.size <= 1 or bool(np.all(indices[1:] > indices[:-1])):
+        return indices, None
+
+    unique_indices, index_order, counts = np.unique(
+        indices,
+        return_inverse=True,
+        return_counts=True,
+    )
+
+    if len(indices) != len(unique_indices):
+        duplicate_mask = counts > 1
+        values = unique_indices[duplicate_mask]
+        duplicate_counts = counts[duplicate_mask]
+        duplicates = {
+            int(v): int(c) for v, c in zip(values, duplicate_counts, strict=True)
+        }
+        logger.warning("Duplicate indices requested with counts %s:", duplicates)
+
+    return unique_indices, index_order
+
+
 class AbstractIndexer(ABC):
     """Abstract class for indexing and fetching structured data from a remote file.
 
@@ -116,7 +130,7 @@ class AbstractIndexer(ABC):
     to fetch the data and decode it.
 
     Args:
-        fs: An instance of `fsspec` file-system.
+        fs: An fsspec filesystem or an already opened storage backend.
         url: A string representing the URL of the file.
         spec: An instance of BaseDataType.
         max_value: An integer representing the maximum value of the index.
@@ -136,7 +150,12 @@ class AbstractIndexer(ABC):
         max_value: int,
         transform_pipeline: TransformPipeline | None = None,
     ):
-        self.fs = fs
+        self._storage: StorageBackend = (
+            fs if isinstance(fs, StorageBackend) else FsspecStorage(fs, url)
+        )
+        if url != self._storage.url:
+            msg = "Indexer URL must match the opened storage backend."
+            raise ValueError(msg)
         self.url = url
         self.spec = spec
         self.max_value = max_value
@@ -144,6 +163,11 @@ class AbstractIndexer(ABC):
         self.transform_pipeline = (
             TransformPipeline() if transform_pipeline is None else transform_pipeline
         )
+
+    @property
+    def fs(self) -> AbstractFileSystem:
+        """Return the fsspec interface for this indexer's file."""
+        return self._storage.to_fsspec()
 
     @abstractmethod
     def indices_to_byte_ranges(
@@ -215,27 +239,11 @@ class AbstractIndexer(ABC):
                 stops that are adjacent to each other. This requires a sort.
             - The fetched data is then decoded and squeezed before being returned.
         """
-        unique_indices, index_order, counts = np.unique(
-            indices,
-            return_inverse=True,
-            return_counts=True,
-        )
-
-        # Warn user about duplicates in the request
-        if len(indices) != len(unique_indices):
-            duplicate_mask = counts > 1
-            values = unique_indices[duplicate_mask]
-            counts = counts[duplicate_mask]
-            duplicates = {int(v): int(c) for v, c in zip(values, counts, strict=True)}
-            logger.warning("Duplicate indices requested with counts %s:", duplicates)
-
+        unique_indices, index_order = _dedupe_indices(indices)
         starts, ends = self.indices_to_byte_ranges(unique_indices)
-        if isinstance(self.fs, StorageBackend):
-            buffer = self.fs.read_ranges(starts.tolist(), ends.tolist())
-        else:
-            buffer = merge_cat_file(self.fs, self.url, starts.tolist(), ends.tolist())
+        buffer = self._storage.read_ranges(starts.tolist(), ends.tolist())
         array = self.decode(buffer, raw)
-        return array[index_order].squeeze()
+        return (array if index_order is None else array[index_order]).squeeze()
 
 
 class TraceIndexer(AbstractIndexer):

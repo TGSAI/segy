@@ -10,6 +10,7 @@ from typing import cast
 
 import numpy as np
 
+from segy._storage import Buffer  # noqa: TCH001
 from segy._storage import open_storage
 from segy.accessors import TraceAccessor
 from segy.arrays import HeaderArray
@@ -33,6 +34,9 @@ from segy.transforms import TransformFactory
 from segy.transforms import TransformPipeline
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from os import PathLike
+
     from fsspec import AbstractFileSystem
     from numpy.typing import NDArray
 
@@ -57,7 +61,9 @@ class SegyFile:
             modify the SEG-Y header(s) on the fly. Optional.
 
     Attributes:
-        fs: The filesystem instance used to access the file.
+        fs: A read-only property exposing an fsspec filesystem. With obstore,
+            this is fsspec's local filesystem for paths on disk and an obstore
+            adapter for remote files. SEG-Y reads still use obstore directly.
         url: The URL of the SEG-Y file on the filesystem.
     """
 
@@ -65,7 +71,7 @@ class SegyFile:
 
     def __init__(
         self,
-        url: str,
+        url: str | PathLike[str],
         spec: SegySpec | None = None,
         settings: SegyFileSettings | None = None,
         header_overrides: SegyHeaderOverrides | None = None,
@@ -76,6 +82,7 @@ class SegyFile:
         self._storage: StorageBackend = open_storage(
             url,
             self.settings.storage_options,
+            backend=self.settings.storage_backend,
         )
         self.url = self._storage.url
 
@@ -88,9 +95,31 @@ class SegyFile:
 
         self.accessors = TraceAccessor(self.spec.trace, self.header_overrides)
 
-    @cached_property
+    def read_range_buffers(
+        self,
+        starts: Sequence[int],
+        ends: Sequence[int],
+    ) -> Sequence[Buffer]:
+        """Read exact byte ranges and return one buffer-protocol object per range.
+
+        Args:
+            starts: Inclusive start byte offsets.
+            ends: Exclusive end byte offsets.
+
+        Returns:
+            Sequence of buffer-protocol objects (e.g. ``obstore.Bytes`` or ``bytes``),
+            one per requested ``[start, end)`` range in input order. Empty ranges
+            return ``b""`` without reading the file.
+
+        Raises:
+            ValueError: If bounds are mismatched, negative or reversed.
+            OSError: If the backend returns the wrong number or size of buffers.
+        """
+        return self._storage.read_range_buffers(list(starts), list(ends))
+
+    @property
     def fs(self) -> AbstractFileSystem:
-        """Return the filesystem instance used to access the file."""
+        """Return the fsspec filesystem interface for this file."""
         return self._storage.to_fsspec()
 
     @property
@@ -127,15 +156,18 @@ class SegyFile:
         """Return number of traces in file based on size and spec."""
         return cast("int", self.spec.trace.count)  # we know for sure its int
 
+    def _read_component(self, offset: int | None, length: int) -> bytes:
+        """Read a SEG-Y file component byte range after validating its offset."""
+        if offset is None:
+            msg = "Component starting offset must be specified."
+            raise ValueError(msg)
+        return self._storage.read_range(offset=offset, length=length)
+
     @cached_property
     def _text_header_buffer(self) -> bytes:
         """Read the raw textual file header bytes from store, based on spec."""
         text_hdr_spec = self.spec.text_header
-
-        return self._storage.read_range(
-            offset=cast("int", text_hdr_spec.offset),
-            length=text_hdr_spec.itemsize,
-        )
+        return self._read_component(text_hdr_spec.offset, text_hdr_spec.itemsize)
 
     @cached_property
     def text_header(self) -> str:
@@ -150,9 +182,9 @@ class SegyFile:
         if ext_text_hdr_spec is None:
             return []
 
-        buffer = self._storage.read_range(
-            offset=cast("int", ext_text_hdr_spec.offset),
-            length=ext_text_hdr_spec.itemsize,
+        buffer = self._read_component(
+            ext_text_hdr_spec.offset,
+            ext_text_hdr_spec.itemsize,
         )
 
         return ext_text_hdr_spec.decode(buffer)
@@ -160,9 +192,9 @@ class SegyFile:
     @cached_property
     def binary_header(self) -> HeaderArray:
         """Read binary header from store, based on spec."""
-        buffer_bytes = self._storage.read_range(
-            offset=cast("int", self.spec.binary_header.offset),
-            length=self.spec.binary_header.itemsize,
+        buffer_bytes = self._read_component(
+            self.spec.binary_header.offset,
+            self.spec.binary_header.itemsize,
         )
         buffer = bytearray(buffer_bytes)
 

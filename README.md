@@ -88,6 +88,26 @@ The library will also try to infer the endianness and the revision of the SEG-Y
 file automatically. If it can't, users can override the endianness, revision, and
 more parameters using the settings.
 
+### Choosing a storage backend
+
+`SegyFile` uses fsspec by default, even when obstore is installed. To opt in
+to native range reads, install `segy[obstore]` and select it explicitly:
+
+```python
+from segy import SegyFile
+from segy.config import SegyFileSettings
+
+settings = SegyFileSettings(storage_backend="obstore")
+file = SegyFile("survey.sgy", settings=settings)
+text, binary = file.read_range_buffers([0, 3200], [3200, 3600])
+```
+
+Both backends return one buffer per `[start, end)` range in request order.
+Obstore returns native buffers without copying them to Python `bytes`.
+`storage_options` goes directly to the selected backend: use fsspec options
+with fsspec and native obstore options with obstore. SEG-Y never switches
+backends on failure. For multiprocessing with obstore, use `spawn`.
+
 ### High Performance
 
 The performance is high and to be proven with upcoming benchmarks. The initial

@@ -29,6 +29,7 @@ nox.options.sessions = [
     "pre-commit",
     "mypy",
     "tests",
+    "tests-fsspec",
     "typeguard",
     "xdoctest",
     "docs-build",
@@ -189,6 +190,19 @@ def tests(session: Session) -> None:
     finally:
         if session.interactive:
             session.notify("coverage", posargs=[])
+
+
+@session(name="tests-fsspec", python=python_versions[0])
+def tests_fsspec(session: Session) -> None:
+    """Verify the default installation works without the optional native backend."""
+    session_install_uv(session)
+    session_install_uv_package(session, ["pytest", "pygments", "s3fs"])
+    session.run(
+        "python",
+        "-c",
+        "from importlib.util import find_spec; assert find_spec('obstore') is None",
+    )
+    session.run("pytest", *session.posargs)
 
 
 # Nox passes ``--clear`` itself when creating a uv>=0.8 environment. The

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
+from segy.indexing import _dedupe_indices
 from segy.indexing import bounds_check
 from segy.indexing import merge_cat_file
 
@@ -67,3 +68,37 @@ class TestMergeCatFile:
             test_data[s:e] for s, e in zip(starts, ends, strict=True)
         )
         assert result == expected_result
+
+
+class TestDedupeIndices:
+    """Tests for _dedupe_indices strictly-ascending fast path and deduplication."""
+
+    @pytest.mark.parametrize("values", [[], [5], [0, 1, 2], [1, 4, 9]])
+    def test_strictly_ascending_fast_path(self, values: list[int]) -> None:
+        """Strictly ascending (and <= 1 element) inputs return None inverse order."""
+        indices = np.asarray(values, dtype=np.int64)
+        unique_indices, index_order = _dedupe_indices(indices)
+
+        assert index_order is None
+        np.testing.assert_array_equal(unique_indices, indices)
+
+    @pytest.mark.parametrize(
+        ("values", "expected_unique"),
+        [
+            ([2, 0, 1], [0, 1, 2]),
+            ([1, 1, 0], [0, 1]),
+            ([3, 3], [3]),
+        ],
+    )
+    def test_unsorted_and_duplicate_indices(
+        self,
+        values: list[int],
+        expected_unique: list[int],
+    ) -> None:
+        """Unsorted and duplicate inputs return sorted uniques and valid inverse order."""
+        indices = np.asarray(values, dtype=np.int64)
+        unique_indices, index_order = _dedupe_indices(indices)
+
+        assert index_order is not None
+        np.testing.assert_array_equal(unique_indices, expected_unique)
+        np.testing.assert_array_equal(unique_indices[index_order], indices)
