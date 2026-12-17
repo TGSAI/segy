@@ -169,9 +169,7 @@ def mypy(session: Session) -> None:
     args = session.posargs or ["src", "tests", "docs/conf.py"]
 
     session_install_uv(session)
-    session_install_uv_package(
-        session, ["mypy", "pytest", "pandas-stubs", "obstore", "packaging"]
-    )
+    session_install_uv_package(session, ["mypy", "pytest", "pandas-stubs", "obstore"])
 
     session.run("mypy", *args)
     if not session.posargs:
@@ -184,7 +182,7 @@ def tests(session: Session) -> None:
     session_install_uv(session)
     session_install_uv_package(
         session,
-        ["coverage[toml]", "pytest", "pygments", "s3fs", "obstore", "packaging"],
+        ["coverage[toml]", "pytest", "pygments", "s3fs", "obstore"],
     )
 
     try:
@@ -229,7 +227,7 @@ def typeguard(session: Session) -> None:
     """Runtime type checking using Typeguard."""
     session_install_uv(session)
     session_install_uv_package(
-        session, ["pytest", "typeguard", "pygments", "s3fs", "obstore", "packaging"]
+        session, ["pytest", "typeguard", "pygments", "s3fs", "obstore"]
     )
 
     session.run("pytest", f"--typeguard-packages={package}", *session.posargs)

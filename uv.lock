@@ -2937,7 +2937,6 @@ cloud = [
 ]
 obstore = [
     { name = "obstore" },
-    { name = "packaging" },
 ]
 
 [package.dev-dependencies]
@@ -2976,7 +2975,6 @@ requires-dist = [
     { name = "numba", specifier = ">=0.62.0,<0.70.0" },
     { name = "numpy", specifier = ">=2.3.0,<3.0.0" },
     { name = "obstore", marker = "extra == 'obstore'", specifier = ">=0.12.1" },
-    { name = "packaging", marker = "extra == 'obstore'", specifier = ">=23.0" },
     { name = "pandas", specifier = ">=2.2.2,<3.0.0" },
     { name = "pydantic", specifier = ">=2.9.2,<3.0.0" },
     { name = "pydantic-settings", specifier = ">=2.6.1,<3.0.0" },

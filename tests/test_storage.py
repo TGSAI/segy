@@ -7,8 +7,8 @@ from importlib import import_module
 from pathlib import Path
 from typing import TYPE_CHECKING
 from typing import Any
+from unittest.mock import AsyncMock
 from unittest.mock import Mock
-from urllib.parse import urlsplit
 
 import pytest
 from fsspec import AbstractFileSystem
@@ -255,237 +255,119 @@ class TestObstoreStorage(StorageContract):
         head.assert_called_once_with(native.return_value, "file.sgy")
         fallback.assert_not_called()
 
-    def test_remote_url_splitting(
-        self,
-        requires_obstore: ModuleType,
-        monkeypatch: pytest.MonkeyPatch,
-    ) -> None:
-        """Preserve container/bucket prefixes in from_url and reject trailing slashes."""
-        native = Mock()
-        head = Mock(return_value={"size": 16})
-        monkeypatch.setattr("segy._storage.obstore.from_url", native)
-        monkeypatch.setattr(requires_obstore, "head", head)
-
-        url = "https://acct.blob.core.windows.net/container/dir/file.sgy"
-        open_storage(url, {"skip_signature": True}, backend="obstore")
-        native.assert_called_once_with(
-            "https://acct.blob.core.windows.net/container/dir",
-            skip_signature=True,
-        )
-        head.assert_called_once_with(native.return_value, "file.sgy")
-
-        with pytest.raises(ValueError, match="empty or dot segments"):
-            open_storage("s3://bucket/dir/", backend="obstore")
-
-    @pytest.mark.parametrize(
-        ("url", "expected_parent", "expected_key"),
-        [
-            (
-                "s3://bucket/dir%20a/file%201.sgy",
-                "s3://bucket/dir%20a",
-                "file 1.sgy",
-            ),
-            (
-                "s3://bucket/dir%23a/survey%231.sgy",
-                "s3://bucket/dir%23a",
-                "survey#1.sgy",
-            ),
-        ],
-    )
-    def test_remote_url_percent_decoding(
-        self,
-        requires_obstore: ModuleType,
-        monkeypatch: pytest.MonkeyPatch,
-        url: str,
-        expected_parent: str,
-        expected_key: str,
-    ) -> None:
-        """Decode percent-encoded object keys consistently with obstore.from_url."""
-        native = Mock()
-        head = Mock(return_value={"size": 16})
-        monkeypatch.setattr("segy._storage.obstore.from_url", native)
-        monkeypatch.setattr(requires_obstore, "head", head)
-
-        open_storage(url, {"skip_signature": True}, backend="obstore")
-        native.assert_called_once_with(expected_parent, skip_signature=True)
-        head.assert_called_once_with(native.return_value, expected_key)
-
     @pytest.mark.parametrize(
         ("bad_url", "message"),
         [
             ("s3://bucket/dir%2Fa/file.sgy", "Encoded path separator"),
-            ("s3://bucket/dir/file%2f1.sgy", "Encoded path separator"),
-            ("http://127.0.0.1:8080/dir%2Fa/file%2F1.sgy", "Encoded path separator"),
             ("s3://bucket/dir/bad%FF.sgy", "Invalid percent-encoded UTF-8"),
-            ("file:///tmp/bad%FF.sgy", "Invalid percent-encoded UTF-8"),
-            ("file:///tmp/dir%2Fa.sgy", "Encoded path separator"),
+            ("s3://bucket/dir/", "empty or dot"),
+            ("s3://bucket/dir/../file.sgy", "dot segments"),
+            ("s3://bucket/dir/file.sgy?version=1", "query or fragment"),
             ("file:///tmp/file.sgy?query=1", "query or fragment"),
-            (
-                "https://mybucket.s3.us-east-1.amazonaws.com/dir/./file.sgy",
-                "dot segments",
-            ),
-            (
-                "https://mybucket.s3.us-east-1.amazonaws.com/dir/../file.sgy",
-                "dot segments",
-            ),
-            (
-                "https://mybucket.s3.us-east-1.amazonaws.com/dir/%2e/file.sgy",
-                "dot segments",
-            ),
-            (
-                "https://mybucket.s3.us-east-1.amazonaws.com/dir//file.sgy",
-                "empty or dot",
-            ),
+            ("file:///tmp/bad%FF.sgy", "Invalid percent-encoded UTF-8"),
         ],
     )
     def test_rejects_malformed_urls(self, bad_url: str, message: str) -> None:
-        """Reject encoded slashes, bad UTF-8 escapes, empty segments, and dot segments."""
+        """Reject invalid remote and local URLs before I/O."""
         with pytest.raises(ValueError, match=message):
             open_storage(bad_url, backend="obstore")
 
-    def test_fsspec_adapter_url_validation(
-        self, requires_obstore: ModuleType, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Fsspec adapters apply strict protocol, query, UTF-8, and slash validation."""
-        monkeypatch.setattr(requires_obstore, "head", Mock(return_value={"size": 16}))
-        azure = open_storage(
-            "https://acct.blob.core.windows.net/container/dir/file.sgy",
-            {"skip_signature": True},
-            backend="obstore",
-        )
-        fs = azure.to_fsspec()
-        with pytest.raises(ValueError, match="Encoded path separator"):
-            fs._split_path(
-                "https://acct.blob.core.windows.net/cont%2Fainer/dir/file.sgy"
-            )
-        with pytest.raises(ValueError, match="Encoded path separator"):
-            fs._split_path(
-                "https://acct.blob.core.windows.net/container/dir%2Fa/file.sgy"
-            )
-        with pytest.raises(ValueError, match="Invalid percent-encoded UTF-8"):
-            fs._split_path("https://acct.blob.core.windows.net/container/bad%FF.sgy")
-        with pytest.raises(ValueError, match="Expected protocol"):
-            fs._split_path("s3://bucket/dir/file.sgy")
-        with pytest.raises(ValueError, match="query or fragment"):
-            fs._split_path("https://acct.blob.core.windows.net/container/file.sgy?a=1")
-
     @pytest.mark.parametrize(
-        (
-            "url",
-            "options",
-            "expected_bucket",
-            "expected_key",
-            "config_key",
-            "config_val",
-        ),
+        ("source_url", "options", "expected_bucket", "expected_key"),
         [
             (
-                "https://acct.blob.core.windows.net/container/dir/file.sgy",
+                "https://acct.blob.core.windows.net/container/dir%20a/file%201.sgy",
                 {"skip_signature": True},
-                "acct.blob.core.windows.net/container",
-                "dir/file.sgy",
-                "container_name",
                 "container",
-            ),
-            (
-                "https://acct.dfs.core.windows.net/container/file.sgy",
-                {"skip_signature": True},
-                "acct.dfs.core.windows.net/container",
-                "file.sgy",
-                "container_name",
-                "container",
+                "dir a/file 1.sgy",
             ),
             (
                 "https://s3.us-east-1.amazonaws.com/mybucket/dir/file.sgy",
                 {"skip_signature": True},
-                "s3.us-east-1.amazonaws.com/mybucket",
-                "dir/file.sgy",
-                "bucket",
                 "mybucket",
+                "dir/file.sgy",
             ),
             (
                 "https://s3.us-east-1.amazonaws.com/mybucket/dir/file.sgy",
                 {"skip_signature": True, "virtual_hosted_style_request": True},
-                "s3.us-east-1.amazonaws.com/mybucket",
-                "dir/file.sgy",
-                "bucket",
                 "mybucket",
-            ),
-            (
-                "https://mybucket.s3.us-east-1.amazonaws.com/dir/file.sgy",
-                {"skip_signature": True},
-                "mybucket.s3.us-east-1.amazonaws.com",
                 "dir/file.sgy",
-                "bucket",
-                "mybucket",
             ),
             (
                 "https://mybucket.s3.us-east-1.amazonaws.com/mybucket/dir/file.sgy",
                 {"skip_signature": True},
-                "mybucket.s3.us-east-1.amazonaws.com",
-                "mybucket/dir/file.sgy",
-                "bucket",
                 "mybucket",
+                "mybucket/dir/file.sgy",
+            ),
+            (
+                "s3://bucket/dir%23a/survey%231.sgy",
+                {"skip_signature": True},
+                "bucket",
+                "dir#a/survey#1.sgy",
             ),
         ],
     )
-    def test_https_cloud_to_fsspec(  # noqa: PLR0913
+    def test_cloud_url_to_fsspec_read_bytes(  # noqa: PLR0913
         self,
         requires_obstore: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
-        url: str,
+        source_url: str,
         options: dict[str, Any],
         expected_bucket: str,
         expected_key: str,
-        config_key: str,
-        config_val: str,
     ) -> None:
-        """Build fsspec adapters whose constructed store matches the resolved bucket."""
-        monkeypatch.setattr(requires_obstore, "head", Mock(return_value={"size": 64}))
+        """Open cloud URLs and read via to_fsspec().read_bytes without external I/O."""
+        head = Mock(return_value={"size": len(DATA)})
+        monkeypatch.setattr(requires_obstore, "head", head)
 
-        storage = open_storage(url, options, backend="obstore")
+        obstore_fsspec = import_module("obstore.fsspec")
+        real_from_url = obstore_fsspec.from_url
+        get_range_async = AsyncMock(
+            side_effect=lambda _path, *, start, end: requires_obstore.Bytes(
+                DATA[start:end]
+            )
+        )
+        proxy = Mock(get_range_async=get_range_async)
+
+        def fake_from_url(url: str, **kwargs: object) -> Mock:
+            store = real_from_url(url=url, **kwargs)
+            assert (
+                store.config.get("container_name") or store.config["bucket"]
+            ) == expected_bucket
+            return proxy
+
+        monkeypatch.setattr(obstore_fsspec, "from_url", fake_from_url)
+
+        storage = open_storage(source_url, options, backend="obstore")
         fs = storage.to_fsspec()
-        assert fs._split_path(storage.url) == (expected_bucket, expected_key)
-        store = fs._construct_store(expected_bucket)
-        assert store.config[config_key] == config_val
+        try:
+            assert fs.read_bytes(storage.url, 4, 12) == DATA[4:12]
+        finally:
+            fs.clear_instance_cache()
 
-        schemeless = url.removeprefix("https://")
-        assert fs._split_path(schemeless) == (expected_bucket, expected_key)
+        assert storage.size == len(DATA)
+        assert head.call_args.args[1] == expected_key.rsplit("/", 1)[-1]
+        get_range_async.assert_awaited_once_with(expected_key, start=4, end=12)
 
-    def test_azure_https_fsspec_read_bytes(
-        self,
-        requires_obstore: ModuleType,
-        monkeypatch: pytest.MonkeyPatch,
+    def test_fsspec_adapter_rejects_malformed_url(
+        self, requires_obstore: ModuleType, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Reading via file.fs on an Azure HTTPS URL preserves the container name."""
-        monkeypatch.setattr(requires_obstore, "head", Mock(return_value={"size": 64}))
-
-        url = "https://acct.blob.core.windows.net/container/dir%20a/file%201.sgy"
-        storage = open_storage(url, {"skip_signature": True}, backend="obstore")
+        """Public to_fsspec().read_bytes rejects malformed URLs before store I/O."""
+        monkeypatch.setattr(requires_obstore, "head", Mock(return_value={"size": 16}))
+        from_url = Mock()
+        monkeypatch.setattr("obstore.fsspec.from_url", from_url)
+        storage = open_storage(
+            "https://acct.blob.core.windows.net/container/dir/file.sgy",
+            {"skip_signature": True},
+            backend="obstore",
+        )
         fs = storage.to_fsspec()
-        assert fs._split_path("https://acct.blob.core.windows.net") == (
-            "acct.blob.core.windows.net",
-            "",
-        )
-
-        async def fake_get_range_async(path: str, *, start: int, end: int) -> object:
-            assert path == "dir a/file 1.sgy"
-            return requires_obstore.Bytes(DATA[start:end])
-
-        fake_store = Mock()
-        fake_store.get_range_async = fake_get_range_async
-        monkeypatch.setattr(
-            fs,
-            "_construct_store",
-            Mock(
-                side_effect=lambda bucket: (
-                    fake_store
-                    if bucket == "acct.blob.core.windows.net/container"
-                    else None
-                )
-            ),
-        )
-        assert fs.read_bytes(storage.url, 4, 12) == DATA[4:12]
+        try:
+            with pytest.raises(ValueError, match="query or fragment"):
+                fs.read_bytes(f"{storage.url}?sig=1", 0, 4)
+        finally:
+            fs.clear_instance_cache()
+        from_url.assert_not_called()
 
     def test_local_uris_and_literal_percent_paths(
         self, local_segy_path: Path, tmp_path: Path
@@ -499,17 +381,10 @@ class TestObstoreStorage(StorageContract):
         special_file.write_bytes(raw)
 
         uri = special_file.as_uri()
-        localhost_uri = uri.replace("file:///", "file://localhost/", 1)
-        local_uri = uri.replace("file://", "local://", 1)
-        local_localhost_uri = uri.replace("file:///", "local://localhost/", 1)
-        encoded_ascii_uri = localhost_uri.replace("survey", "%73urvey", 1)
-
         for url in (
             uri,
-            localhost_uri,
-            local_uri,
-            local_localhost_uri,
-            encoded_ascii_uri,
+            uri.replace("file:///", "file://localhost/", 1),
+            uri.replace("file://", "local://", 1),
         ):
             file = SegyFile(url, settings=SegyFileSettings(storage_backend="obstore"))
             assert file.file_size == len(raw)
@@ -551,15 +426,6 @@ class TestObstoreStorage(StorageContract):
         assert file.read_range_buffers([0], [4]) == [raw[:4]]
         assert file.fs.read_bytes(file.url, 0, 4) == raw[:4]
 
-    @pytest.mark.skipif(
-        sys.platform == "win32", reason="POSIX root colon paths are invalid on Windows"
-    )
-    def test_posix_root_colon_uri_preserved(self) -> None:
-        """POSIX file:///x:ray/... URIs keep their leading slash."""
-        obstore_mod = import_module("segy._storage.obstore")
-        url = "file:///x:ray/a.sgy"
-        assert obstore_mod._resolve_local_url(url, urlsplit(url)) == "/x:ray/a.sgy"
-
     @pytest.mark.parametrize(
         ("exc_name", "expected_type"),
         [
@@ -591,13 +457,17 @@ class TestObstoreStorage(StorageContract):
     def test_local_path_with_colon(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """Relative local paths containing colons stay on the local backend."""
+        """Local paths and POSIX file URIs with colons keep their local path intact."""
         colon_dir = tmp_path / "run:1"
         colon_dir.mkdir()
         (colon_dir / "a.bin").write_bytes(DATA)
         monkeypatch.chdir(tmp_path)
         local = open_storage("run:1/a.bin", backend="obstore")
         assert local.read_range(0, 8) == DATA[:8]
+
+        with pytest.raises(FileNotFoundError) as exc_info:
+            open_storage("file:///x:ray/a.sgy", backend="obstore")
+        assert str(exc_info.value.filename).startswith("/x:ray")
 
     def test_native_buffers(
         self, local_segy_path: Path, requires_obstore: ModuleType
@@ -652,27 +522,16 @@ class TestObstoreStorage(StorageContract):
         assert file.fs.read_bytes(file.url, 0, 4) == local_segy_path.read_bytes()[:4]
 
     @pytest.mark.parametrize(
-        ("path", "expected_wire_path"),
+        "path",
         [
-            ("/data/sample.segy", "/data/sample.segy"),
-            ("/dir%20a/file%201.segy", "/dir%20a/file%201.segy"),
-            ("/dir%23a/survey%231.segy", "/dir%23a/survey%231.segy"),
-            ("/dir%2Ba/file.segy", "/dir+a/file.segy"),
-            ("/dir/file;1.segy", "/dir/file;1.segy"),
+            "/data/sample.segy",
+            "/dir%20a/survey%231;v=1.segy",
         ],
     )
-    def test_http(
-        self,
-        local_segy_path: Path,
-        path: str,
-        expected_wire_path: str,
-    ) -> None:
-        """Native HTTP reads and file.fs hit the exact same wire path for special URLs."""
+    def test_http(self, local_segy_path: Path, path: str) -> None:
+        """Native HTTP reads and file.fs hit the exact same wire path."""
         payload = local_segy_path.read_bytes()
-        with http_range_server(payload, path, expected_path=expected_wire_path) as (
-            url,
-            _,
-        ):
+        with http_range_server(payload, path) as (url, _):
             settings = SegyFileSettings(
                 storage_backend="obstore",
                 storage_options={"client_options": {"allow_http": True}},

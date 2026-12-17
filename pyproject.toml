@@ -31,7 +31,7 @@ dependencies = [
 
 [project.optional-dependencies]
 cloud = ["s3fs (>=2026.9.0)", "gcsfs (>=2026.8.1)", "adlfs (>=2026.8.0)"]
-obstore = ["obstore (>=0.12.1)", "packaging>=23.0"]
+obstore = ["obstore (>=0.12.1)"]
 
 [project.urls]
 repository = "https://github.com/TGSAI/segy"

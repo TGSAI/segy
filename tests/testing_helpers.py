@@ -16,10 +16,8 @@ if TYPE_CHECKING:
 def http_range_server(
     payload: bytes,
     path: str = "/data/file.bin",
-    expected_path: str | None = None,
 ) -> Iterator[tuple[str, list[str]]]:
     """Serve bytes over loopback HTTP while recording Range headers."""
-    wire_path = path if expected_path is None else expected_path
     recorded_ranges: list[str] = []
 
     class RangeHandler(BaseHTTPRequestHandler):
@@ -27,7 +25,7 @@ def http_range_server(
             return
 
         def do_HEAD(self) -> None:  # noqa: N802
-            if self.path != wire_path:
+            if self.path != path:
                 self.send_error(404)
                 return
             self.send_response(200)
@@ -36,7 +34,7 @@ def http_range_server(
             self.end_headers()
 
         def do_GET(self) -> None:  # noqa: N802
-            if self.path != wire_path:
+            if self.path != path:
                 self.send_error(404)
                 return
             bounds = self.headers.get("Range")

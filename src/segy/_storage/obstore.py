@@ -25,7 +25,6 @@ from obstore.store import HTTPStore
 from obstore.store import LocalStore
 from obstore.store import S3Store
 from obstore.store import from_url
-from packaging.version import Version
 
 from segy._storage.base import StorageBackend
 
@@ -39,10 +38,6 @@ if TYPE_CHECKING:
     from segy._storage.base import Buffer
 
 _LOCAL_PROTOCOLS = frozenset({"file", "local"})
-
-if Version(obstore.__version__) < Version("0.12.1"):
-    msg = "Range buffers require obstore>=0.12.1."
-    raise ImportError(msg)
 
 # Workers start only when a disjoint read needs multiple native batches.
 _MERGED_READ_EXECUTOR = ThreadPoolExecutor(
