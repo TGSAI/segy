@@ -97,7 +97,7 @@ def generate_test_trace_data(
     return header_arr, sample_arr
 
 
-def generate_test_segy(  # noqa: PLR0913
+def generate_test_segy(  # noqa: PLR0913, PLR0917
     filesystem: AbstractFileSystem,
     segy_standard: SegyStandard = SegyStandard.REV0,
     endianness: Endianness = Endianness.BIG,

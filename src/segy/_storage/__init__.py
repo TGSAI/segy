@@ -31,7 +31,7 @@ def open_storage(
     """Pass the caller's options directly to the selected backend."""
     url = os.fspath(url)
     if backend not in ("fsspec", "obstore"):
-        msg = "Expected storage backend 'fsspec' or 'obstore'."
+        msg = "Expected storage backend 'fsspec' or 'obstore'."  # type: ignore[unreachable]
         raise ValueError(msg)
     if backend == "fsspec":
         return FsspecStorage.from_url(url, storage_options)

@@ -12,7 +12,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-segy_standard_registry = {}
+segy_standard_registry: dict[float | str, SegySpec] = {}
 
 
 def register_segy_standard(version_or_name: float | str, spec: SegySpec) -> None:

@@ -38,7 +38,7 @@ IBM32_FRACTION = np.uint32(0xFFFFFF)
 
 
 @typeguard_ignore  # type: ignore
-@nb.njit(  # type: ignore
+@nb.njit(
     "uint32(float32)",
     nogil=True,
     cache=True,
@@ -50,7 +50,7 @@ IBM32_FRACTION = np.uint32(0xFFFFFF)
         "ibm_mantissa": nb.int32,
     },
 )
-def ieee2ibm_single(ieee: nb.float32) -> nb.uint32:
+def ieee2ibm_single(ieee: nb.float32) -> nb.uint32:  # type: ignore[valid-type]
     """IEEE Float to IBM Float conversion.
 
     Modified from here:
@@ -103,7 +103,7 @@ def ieee2ibm_single(ieee: nb.float32) -> nb.uint32:
 
 
 @typeguard_ignore  # type: ignore
-@nb.njit(  # type: ignore
+@nb.njit(
     "float32(uint32)",
     cache=True,
     nogil=True,
@@ -115,7 +115,7 @@ def ieee2ibm_single(ieee: nb.float32) -> nb.uint32:
         "ieee": nb.float32,
     },
 )
-def ibm2ieee_single(ibm: nb.uint32) -> nb.float32:
+def ibm2ieee_single(ibm: nb.uint32) -> nb.float32:  # type: ignore[valid-type]
     """Converts a 32-bit IBM floating point number into 32-bit IEEE format.
 
     https://en.wikipedia.org/wiki/IBM_hexadecimal_floating-point
