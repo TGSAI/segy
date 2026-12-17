@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 import pytest
 from fsspec import AbstractFileSystem
 from numpy.testing import assert_array_equal
+from testing_helpers import http_range_server
 
 from segy import SegyFactory
 from segy import SegyFile
@@ -32,8 +33,6 @@ from segy.standards import get_segy_standard
 
 if TYPE_CHECKING:
     from types import ModuleType
-
-    from conftest import HttpRangeServerFactory
 
     from segy._storage import StorageBackend
     from segy._storage import StorageBackendName
@@ -668,7 +667,6 @@ class TestObstoreStorage(StorageContract):
     def test_http(
         self,
         local_segy_path: Path,
-        http_range_server: HttpRangeServerFactory,
         path: str,
         expected_wire_path: str,
     ) -> None:

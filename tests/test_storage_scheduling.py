@@ -10,14 +10,13 @@ from unittest.mock import Mock
 from unittest.mock import call
 
 import pytest
+from testing_helpers import http_range_server
 
 from segy._storage import open_storage
 
 if TYPE_CHECKING:
     from pathlib import Path
     from types import ModuleType
-
-    from conftest import HttpRangeServerFactory
 
     from segy._storage import StorageBackend
 
@@ -153,9 +152,8 @@ def test_disjoint_buffers_single_batch_fast_path(
         ),
     ],
 )
-def test_http_range_headers_default_vs_disjoint(  # noqa: PLR0913
+def test_http_range_headers_default_vs_disjoint(
     requires_obstore: ModuleType,  # noqa: ARG001
-    http_range_server: HttpRangeServerFactory,
     starts: list[int],
     ends: list[int],
     coalesce_adjacent: bool,
