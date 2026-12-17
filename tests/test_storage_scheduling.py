@@ -186,7 +186,7 @@ def test_sparse_reads_use_single_batch_fast_path(
         ),
     ],
 )
-def test_disjoint_read_drains_running_worker_on_error(  # noqa: PLR0913
+def test_disjoint_read_drains_running_worker_on_error(  # noqa: PLR0913, PLR0917
     local_obstore: StorageBackend,
     monkeypatch: pytest.MonkeyPatch,
     requires_obstore: ModuleType,

@@ -307,7 +307,7 @@ class TestObstoreStorage(StorageContract):
             ),
         ],
     )
-    def test_cloud_url_to_fsspec_read_bytes(  # noqa: PLR0913
+    def test_cloud_url_to_fsspec_read_bytes(  # noqa: PLR0913, PLR0917
         self,
         requires_obstore: ModuleType,
         monkeypatch: pytest.MonkeyPatch,
