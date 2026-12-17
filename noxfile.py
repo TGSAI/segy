@@ -29,6 +29,7 @@ nox.options.sessions = [
     "pre-commit",
     "mypy",
     "tests",
+    "tests-fsspec",
     "typeguard",
     "xdoctest",
     "docs-build",
@@ -168,7 +169,7 @@ def mypy(session: Session) -> None:
     args = session.posargs or ["src", "tests", "docs/conf.py"]
 
     session_install_uv(session)
-    session_install_uv_package(session, ["mypy", "pytest", "pandas-stubs"])
+    session_install_uv_package(session, ["mypy", "pytest", "pandas-stubs", "obstore"])
 
     session.run("mypy", *args)
     if not session.posargs:
@@ -181,7 +182,7 @@ def tests(session: Session) -> None:
     session_install_uv(session)
     session_install_uv_package(
         session,
-        ["coverage[toml]", "pytest", "pygments", "s3fs"],
+        ["coverage[toml]", "pytest", "pygments", "s3fs", "obstore"],
     )
 
     try:
@@ -189,6 +190,19 @@ def tests(session: Session) -> None:
     finally:
         if session.interactive:
             session.notify("coverage", posargs=[])
+
+
+@session(name="tests-fsspec", python=python_versions[0])
+def tests_fsspec(session: Session) -> None:
+    """Verify the default installation works without the optional native backend."""
+    session_install_uv(session)
+    session_install_uv_package(session, ["pytest", "pygments", "s3fs"])
+    session.run(
+        "python",
+        "-c",
+        "from importlib.util import find_spec; assert find_spec('obstore') is None",
+    )
+    session.run("pytest", *session.posargs)
 
 
 # Nox passes ``--clear`` itself when creating a uv>=0.8 environment. The
@@ -212,7 +226,9 @@ def coverage(session: Session) -> None:
 def typeguard(session: Session) -> None:
     """Runtime type checking using Typeguard."""
     session_install_uv(session)
-    session_install_uv_package(session, ["pytest", "typeguard", "pygments", "s3fs"])
+    session_install_uv_package(
+        session, ["pytest", "typeguard", "pygments", "s3fs", "obstore"]
+    )
 
     session.run("pytest", f"--typeguard-packages={package}", *session.posargs)
 

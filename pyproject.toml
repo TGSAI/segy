@@ -26,10 +26,12 @@ dependencies = [
     "pandas (>=2.2.2,<3.0.0)",
     "typer (>=0.18.0,<1.0.0)",
     "rapidfuzz (>=3.10.1,<4.0.0)",
+    "typing-extensions>=4.6.0; python_version < '3.12'",
 ]
 
 [project.optional-dependencies]
 cloud = ["s3fs (>=2026.9.0)", "gcsfs (>=2026.8.1)", "adlfs (>=2026.8.0)"]
+obstore = ["obstore (>=0.12.1,<0.13)"]
 
 [project.urls]
 repository = "https://github.com/TGSAI/segy"
@@ -51,6 +53,7 @@ dev = [
     "pandas-stubs>=2.2.3.250308",
     "xdoctest>=1.2.0",
     "s3fs>=2026.9.0",
+    "obstore>=0.12.1,<0.13",
 ]
 
 docs = [
