@@ -1,8 +1,7 @@
-"""Base storage backend interface, shared errors, and range-validation helpers."""
+"""Base storage backend interface and range-validation helpers."""
 
 from __future__ import annotations
 
-import os
 import sys
 from abc import ABC
 from abc import abstractmethod
@@ -24,44 +23,13 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT_BLOCK_SIZE",
     "Buffer",
-    "ForkedObstoreError",
     "StorageBackend",
     "StorageBackendName",
-    "check_obstore_process",
 ]
 
 DEFAULT_BLOCK_SIZE = 8_388_608
 
 StorageBackendName = Literal["fsspec", "obstore"]
-# Best-effort guardrail: forking after obstore is loaded is unsupported (callers
-# must use ``spawn``). ``register_at_fork`` cannot prevent deadlocks inside
-# ``os.fork()`` on a multi-threaded parent, C-level ``fork()``, or forks that
-# happen before this module is imported.
-_FORKED_CHILD = False
-
-
-class ForkedObstoreError(RuntimeError):
-    """Raised when a forked child attempts to reuse a parent's native obstore runtime."""
-
-
-def _after_fork() -> None:
-    global _FORKED_CHILD  # noqa: PLW0603
-    _FORKED_CHILD = _FORKED_CHILD or "obstore" in sys.modules
-
-
-if hasattr(os, "register_at_fork"):
-    os.register_at_fork(after_in_child=_after_fork)
-
-
-def check_obstore_process() -> None:
-    """Best-effort guard against reusing a parent's native thread pool after ``fork``.
-
-    Forking after ``obstore`` is imported is unsupported; always use ``spawn``
-    for multiprocessing.
-    """
-    if _FORKED_CHILD:
-        msg = "Cannot reuse obstore after fork; use spawn or storage_backend='fsspec'."
-        raise ForkedObstoreError(msg)
 
 
 def _nonempty_ranges(starts: list[int], ends: list[int]) -> tuple[list[int], list[int]]:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import multiprocessing
 import sys
 from importlib import import_module
 from pathlib import Path
@@ -19,9 +18,7 @@ from testing_helpers import http_range_server
 from segy import SegyFactory
 from segy import SegyFile
 from segy import _storage
-from segy._storage import ForkedObstoreError
 from segy._storage import FsspecStorage
-from segy._storage import base
 from segy._storage import open_storage
 from segy.config import SegyFileSettings
 from segy.indexing import TraceIndexer
@@ -237,7 +234,7 @@ class TestFsspecStorage(StorageContract):
 
 @pytest.mark.usefixtures("requires_obstore")
 class TestObstoreStorage(StorageContract):
-    """Opt-in native buffers, filesystem adapters and process safety."""
+    """Opt-in native buffers and filesystem adapters."""
 
     backend = "obstore"
 
@@ -685,50 +682,3 @@ class TestObstoreStorage(StorageContract):
             assert file.header[2]["trace_seq_num_line"] == 3
             assert_array_equal(file.sample[3], [3.0] * 16)
             assert file.fs.read_bytes(file.url, 0, 4) == payload[:4]
-
-    def test_fork_guard(
-        self, local_segy_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Reject new stores and cached adapters in a forked child."""
-        file = SegyFile(
-            local_segy_path, settings=SegyFileSettings(storage_backend="obstore")
-        )
-        indexer = file.trace
-        assert file.fs is indexer.fs
-        monkeypatch.setattr(base, "_FORKED_CHILD", True)
-        with pytest.raises(ForkedObstoreError):
-            open_storage(local_segy_path, backend="obstore")
-        with pytest.raises(ForkedObstoreError):
-            _ = file.fs
-        with pytest.raises(ForkedObstoreError):
-            _ = indexer.fs
-
-    @pytest.mark.skipif(
-        "fork" not in multiprocessing.get_all_start_methods(), reason="requires fork"
-    )
-    @pytest.mark.filterwarnings(
-        "ignore:This process .* is multi-threaded, use of fork.*:DeprecationWarning:"
-        "multiprocessing.popen_fork"
-    )
-    def test_inherited_storage(self, storage: StorageBackend) -> None:
-        """Guard inherited native reads after fork without affecting the parent."""
-
-        def read_in_child() -> None:
-            assert base._FORKED_CHILD
-            with pytest.raises(ForkedObstoreError):
-                storage.read_range(0, 4)
-            with pytest.raises(ForkedObstoreError):
-                storage.read_range_buffers([0], [4])
-            with pytest.raises(ForkedObstoreError):
-                storage.read_ranges([0, 4], [4, 8], block_size=4)
-
-        child = multiprocessing.get_context("fork").Process(target=read_in_child)
-        child.start()
-        try:
-            child.join(timeout=10)
-            assert child.exitcode == 0
-        finally:
-            if child.is_alive():
-                child.kill()
-                child.join(timeout=5)
-        assert storage.read_range(0, 4) == DATA[:4]

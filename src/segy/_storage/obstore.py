@@ -28,7 +28,6 @@ from obstore.store import from_url
 from packaging.version import Version
 
 from segy._storage.base import StorageBackend
-from segy._storage.base import check_obstore_process
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -53,8 +52,7 @@ _MERGED_READ_EXECUTOR = ThreadPoolExecutor(
 
 @contextmanager
 def _obstore_io() -> Iterator[None]:
-    """Guard native calls and expose storage failures as Python I/O errors."""
-    check_obstore_process()
+    """Expose native storage failures as Python I/O errors."""
     try:
         yield
     except obstore.exceptions.NotFoundError as exc:
@@ -250,7 +248,6 @@ class ObstoreStorage(StorageBackend):
         if len(batches) <= 1:
             return self._read_buffers(starts, ends)
 
-        check_obstore_process()
         futures: list[Future[Sequence[Buffer]]] = []
         try:
             for _, batch_starts, batch_ends in batches[1:]:
