@@ -33,6 +33,10 @@ __all__ = [
 DEFAULT_BLOCK_SIZE = 8_388_608
 
 StorageBackendName = Literal["fsspec", "obstore"]
+# Best-effort guardrail: forking after obstore is loaded is unsupported (callers
+# must use ``spawn``). ``register_at_fork`` cannot prevent deadlocks inside
+# ``os.fork()`` on a multi-threaded parent, C-level ``fork()``, or forks that
+# happen before this module is imported.
 _FORKED_CHILD = False
 
 
@@ -50,7 +54,11 @@ if hasattr(os, "register_at_fork"):
 
 
 def check_obstore_process() -> None:
-    """Never reuse the native thread pool inherited from a parent process."""
+    """Best-effort guard against reusing a parent's native thread pool after ``fork``.
+
+    Forking after ``obstore`` is imported is unsupported; always use ``spawn``
+    for multiprocessing.
+    """
     if _FORKED_CHILD:
         msg = "Cannot reuse obstore after fork; use spawn or storage_backend='fsspec'."
         raise ForkedObstoreError(msg)

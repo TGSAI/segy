@@ -109,7 +109,9 @@ touching ranges on obstore to keep them in separate concurrent requests rather
 than coalescing them.
 `storage_options` goes directly to the selected backend: use fsspec options
 with fsspec and native obstore options with obstore. SEG-Y never switches
-backends on failure. For multiprocessing with obstore, use `spawn`.
+backends on failure. For multiprocessing with obstore, always use `spawn`;
+forking after obstore is loaded is unsupported (SEG-Y's fork check is only a
+best-effort guardrail).
 
 ### High Performance
 
