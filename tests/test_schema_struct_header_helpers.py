@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from typing import TypeAlias
-
 import pytest
 
 from segy.schema import ScalarType
@@ -11,7 +9,7 @@ from segy.schema.header import HeaderField
 from segy.schema.header import _validate_non_overlapping_fields
 from segy.schema.header import ranges_overlap
 
-FieldRange: TypeAlias = tuple[int, int]
+type FieldRange = tuple[int, int]
 
 
 @pytest.mark.parametrize(
