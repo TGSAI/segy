@@ -18,19 +18,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { python: "3.13", os: "ubuntu-latest", session: "pre-commit" }
+          - { python: "3.14", os: "ubuntu-latest", session: "pre-commit" }
+          - { python: "3.14", os: "ubuntu-latest", session: "mypy" }
           - { python: "3.13", os: "ubuntu-latest", session: "mypy" }
           - { python: "3.12", os: "ubuntu-latest", session: "mypy" }
-          - { python: "3.11", os: "ubuntu-latest", session: "mypy" }
+          - { python: "3.14", os: "ubuntu-latest", session: "tests" }
+          - { python: "3.14", os: "ubuntu-latest", session: "tests-fsspec" }
           - { python: "3.13", os: "ubuntu-latest", session: "tests" }
-          - { python: "3.13", os: "ubuntu-latest", session: "tests-fsspec" }
           - { python: "3.12", os: "ubuntu-latest", session: "tests" }
-          - { python: "3.11", os: "ubuntu-latest", session: "tests" }
-          - { python: "3.13", os: "windows-latest", session: "tests" }
-          - { python: "3.13", os: "macos-latest", session: "tests" }
-          - { python: "3.13", os: "ubuntu-latest", session: "typeguard" }
-          - { python: "3.13", os: "ubuntu-latest", session: "xdoctest" }
-          - { python: "3.13", os: "ubuntu-latest", session: "docs-build" }
+          - { python: "3.14", os: "windows-latest", session: "tests" }
+          - { python: "3.14", os: "macos-latest", session: "tests" }
+          - { python: "3.14", os: "ubuntu-latest", session: "typeguard" }
+          - { python: "3.14", os: "ubuntu-latest", session: "xdoctest" }
+          - { python: "3.14", os: "ubuntu-latest", session: "docs-build" }
 
     env:
       NOXSESSION: ${{ matrix.session }}
@@ -107,7 +107,7 @@ jobs:
       - name: Install the pinned version of uv
         uses: astral-sh/setup-uv@v7
         with:
-          python-version: 3.13
+          python-version: 3.14
           version-file: "${{ github.workspace }}/pyproject.toml"
 
       - name: Install Nox

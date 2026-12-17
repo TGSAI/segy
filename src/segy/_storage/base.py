@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 from abc import ABC
 from abc import abstractmethod
+from collections.abc import Buffer
 from typing import TYPE_CHECKING
 from typing import Literal
 
 from fsspec.utils import merge_offset_ranges
-
-if sys.version_info >= (3, 12):
-    from collections.abc import Buffer
-else:
-    from typing_extensions import Buffer
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

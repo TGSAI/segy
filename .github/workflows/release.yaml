@@ -18,7 +18,7 @@ jobs:
       - name: Install the pinned version of uv
         uses: astral-sh/setup-uv@v7
         with:
-          python-version: 3.13
+          python-version: 3.14
           version-file: "${{ github.workspace }}/pyproject.toml"
 
       - name: Install bumpversion

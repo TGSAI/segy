@@ -1,5 +1,5 @@
 {
-  "image": "mcr.microsoft.com/devcontainers/python:3.13-trixie",
+  "image": "mcr.microsoft.com/devcontainers/python:3.14-trixie",
   // Configure tool-specific properties.
   "features": {
     "ghcr.io/va-h/devcontainers-features/uv:1": { "version": "0.8.15" }
